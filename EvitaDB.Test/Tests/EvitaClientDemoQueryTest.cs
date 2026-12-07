@@ -158,7 +158,9 @@ public class EvitaClientDemoQueryTest : BaseTest<DemoSetupFixture>
                             FilterBy(AttributeContains("code", "a")),
                             OrderBy(AttributeNatural(Data.AttributeName, OrderDirection.Desc))
                         ),
-                        FacetGroupsDisjunction("productSetItems", FilterBy(AttributeGreaterThanEquals("order", 5))),
+                        // the group filter needs a reference with a group type (`productSetItems` has none, which
+                        // servers newer than 2026.2.4 reject) - mirrors the documentation's facet-groups-disjunction example
+                        FacetGroupsDisjunction("parameterValues", FilterBy(AttributeInSet("code", "ram-memory", "rom-memory"))),
                         AttributeHistogram(20, "response-time", "thickness"),
                         PriceHistogram(10),
                         QueryTelemetry(),

@@ -11,6 +11,7 @@ using EvitaDB.Client.Queries.Requires;
 using EvitaDB.Client.Utils;
 using AttributeHistogram = EvitaDB.Client.Models.ExtraResults.AttributeHistogram;
 using FacetSummary = EvitaDB.Client.Queries.Requires.FacetSummary;
+using ReferenceSummary = EvitaDB.Client.Queries.Requires.ReferenceSummary;
 using PriceHistogram = EvitaDB.Client.Models.ExtraResults.PriceHistogram;
 using QueryTelemetry = EvitaDB.Client.Models.ExtraResults.QueryTelemetry;
 
@@ -108,10 +109,10 @@ public static class ResponseConverter
             );
         }
 
-        // Two wire fields carry the same information, chosen by which requirement the query used:
-        // `referenceSummary` answers with `referenceGroupStatistics`, while the older `facetSummary` answers
-        // with the deprecated `facetGroupStatistics`. Both are folded into one FacetSummary extra result, so
-        // callers read the response the same way whichever constraint they wrote.
+        // Two wire fields carry the summary, chosen by which requirement the query used: `referenceSummary`
+        // answers with `referenceGroupStatistics` and becomes a ReferenceSummary extra result, the deprecated
+        // `facetSummary` answers with `facetGroupStatistics` and becomes a FacetSummary - two distinct extra
+        // results, exactly as the Java driver's ResponseConverter produces them (the canonical field wins).
         if (extraResults.ReferenceGroupStatistics.Count > 0)
         {
             ReferenceSummary? referenceSummaryDefaults = QueryUtils.FindRequire<ReferenceSummary>(query);
@@ -122,7 +123,7 @@ public static class ResponseConverter
                 QueryUtils.FindRequires<ReferenceSummaryOfReference>(query)
                     .ToDictionary(x => x.ReferenceName, x => x);
 
-            extraResultList.Add(new Client.Models.ExtraResults.FacetSummary(
+            extraResultList.Add(new Client.Models.ExtraResults.ReferenceSummary(
                 extraResults.ReferenceGroupStatistics.Select(it =>
                 {
                     EntityFetch? entityFetch;
@@ -141,13 +142,12 @@ public static class ResponseConverter
                         entityGroupFetch = defaultReferenceGroupFetch;
                     }
 
-                    return ToFacetGroupStatistics(entitySchemaFetcher, evitaRequest, entityFetch, entityGroupFetch, it);
+                    return ToReferenceGroupStatistics(entitySchemaFetcher, evitaRequest, entityFetch, entityGroupFetch, it);
                 }).ToList()
             ));
         }
-
 #pragma warning disable CS0612 // the deprecated wire message is still produced for `facetSummary` queries
-        if (extraResults.FacetGroupStatistics.Count > 0)
+        else if (extraResults.FacetGroupStatistics.Count > 0)
         {
             FacetSummary? facetSummaryRequirementsDefaults = QueryUtils.FindRequire<FacetSummary>(query);
             EntityFetch? defaultEntityFetch = facetSummaryRequirementsDefaults?.FacetEntityRequirement;
@@ -185,11 +185,10 @@ public static class ResponseConverter
     }
 
     /// <summary>
-    /// Converts the `referenceSummary` form of the group statistics. `GrpcReferenceGroupStatistics` carries
-    /// the same fields as its deprecated predecessor plus per-group histogram statistics, which the C# extra
-    /// result does not model yet - the shared fields are converted identically.
+    /// Converts the `referenceSummary` form of the group statistics, including the per-group histograms
+    /// (keyed by histogram index name; empty when the reference schema defines none).
     /// </summary>
-    private static FacetGroupStatistics ToFacetGroupStatistics(
+    private static ReferenceGroupStatistics ToReferenceGroupStatistics(
         Func<GrpcSealedEntity, ISealedEntitySchema> entitySchemaFetcher,
         EvitaRequest evitaRequest,
         EntityFetch? entityFetch,
@@ -197,7 +196,7 @@ public static class ResponseConverter
         GrpcReferenceGroupStatistics grpcReferenceGroupStatistics
     )
     {
-        return new FacetGroupStatistics(
+        return new ReferenceGroupStatistics(
             grpcReferenceGroupStatistics.ReferenceName,
             grpcReferenceGroupStatistics.GroupEntity is not null
                 ? EntityConverter.ToEntity<ISealedEntity>(entitySchemaFetcher,
@@ -210,7 +209,8 @@ public static class ResponseConverter
             grpcReferenceGroupStatistics.Count,
             grpcReferenceGroupStatistics.FacetStatistics
                 .Select(x => ToFacetStatistics(entitySchemaFetcher, evitaRequest, entityFetch, x))
-                .ToDictionary(x => x.FacetEntity.PrimaryKey!.Value, x => x)
+                .ToDictionary(x => x.FacetEntity.PrimaryKey!.Value, x => x),
+            grpcReferenceGroupStatistics.HistogramStatistics.ToDictionary(x => x.Key, x => ToHistogram(x.Value))
         );
     }
 

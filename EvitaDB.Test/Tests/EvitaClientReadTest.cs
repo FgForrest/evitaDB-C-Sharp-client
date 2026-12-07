@@ -305,6 +305,142 @@ public class EvitaClientReadTest : BaseTest<SetupFixture>
     }
 
     [Fact]
+    public void ShouldEnrichPartiallyLoadedEntity()
+    {
+        IList<ISealedEntity> products = SetupFixture.CreatedEntities[Entities.Product];
+        (ISealedEntity partial, ISealedEntity enriched) = Client!.QueryCatalog(
+            Data.TestCatalog,
+            session =>
+            {
+                ISealedEntity partiallyLoaded = session.GetEntity(Entities.Product, 7, AttributeContent())!;
+                return (partiallyLoaded, session.EnrichEntity(partiallyLoaded, EntityFetchAll().Requirements!));
+            }
+        );
+
+        Assert.True(products.Single(x => x.PrimaryKey == 7).DiffersFrom(partial));
+        Assert.Equal(Entities.Product, enriched.Type);
+        Assert.Equal(7, enriched.PrimaryKey);
+        Assert.False(products.Single(x => x.PrimaryKey == 7).DiffersFrom(enriched));
+    }
+
+    [Fact]
+    public async Task ShouldEnrichAndLimitEntityAsync()
+    {
+        IList<ISealedEntity> products = SetupFixture.CreatedEntities[Entities.Product];
+        using EvitaClientSession session = Client!.CreateReadOnlySession(Data.TestCatalog);
+
+        ISealedEntity partiallyLoaded = (await session.GetEntityAsync(Entities.Product, 7,
+            [AttributeContent()], TestContext.Current.CancellationToken))!;
+        ISealedEntity enriched = await session.EnrichEntityAsync(partiallyLoaded,
+            EntityFetchAll().Requirements!, TestContext.Current.CancellationToken);
+        Assert.False(products.Single(x => x.PrimaryKey == 7).DiffersFrom(enriched));
+
+        ISealedEntity limited = await session.EnrichOrLimitEntityAsync(enriched,
+            [AttributeContent()], TestContext.Current.CancellationToken);
+        Assert.Equal(7, limited.PrimaryKey);
+        Assert.True(products.Single(x => x.PrimaryKey == 7).DiffersFrom(limited));
+        Assert.Empty(limited.GetPrices());
+    }
+
+    [Fact]
+    public void ShouldLimitRichEntityViaEnrichOrLimit()
+    {
+        IList<ISealedEntity> products = SetupFixture.CreatedEntities[Entities.Product];
+        ISealedEntity limited = Client!.QueryCatalog(
+            Data.TestCatalog,
+            session => session.EnrichOrLimitEntity(
+                session.GetEntity(Entities.Product, 7, EntityFetchAll().Requirements!)!,
+                AttributeContent()
+            )
+        );
+
+        Assert.Equal(7, limited.PrimaryKey);
+        Assert.True(products.Single(x => x.PrimaryKey == 7).DiffersFrom(limited));
+        Assert.Empty(limited.GetPrices());
+    }
+
+    [Fact]
+    public void ShouldFailToEnrichRemovedEntity()
+    {
+        EntityAlreadyRemovedException exception = Assert.Throws<EntityAlreadyRemovedException>(() =>
+            Client!.QueryCatalog(
+                Data.TestCatalog,
+                session =>
+                {
+                    // an entity instance whose primary key the server does not know - as if it was removed
+                    // since it was loaded
+                    ISealedEntity missing = new InitialEntityBuilder(
+                        session.GetEntitySchemaOrThrow(Entities.Product), 999_999
+                    ).ToInstance();
+                    return session.EnrichEntity(missing, AttributeContent());
+                }
+            )
+        );
+        Assert.Equal(Entities.Product, exception.EntityType);
+        Assert.Equal(999_999, exception.EntityPrimaryKey);
+    }
+
+    [Fact]
+    public void ShouldReturnReferenceSummaryForReferenceSummaryRequirement()
+    {
+        Client.Queries.Query query = Query(
+            Collection(Entities.Product),
+            Require(
+                ReferenceSummaryOfReference(Data.ReferenceRelatedProducts, FacetStatisticsDepth.Impact)
+            )
+        );
+        (EvitaResponse<ISealedEntity> first, EvitaResponse<ISealedEntity> second) = Client!.QueryCatalog(
+            Data.TestCatalog,
+            session => (session.QuerySealedEntity(query), session.QuerySealedEntity(query))
+        );
+
+        Client.Models.ExtraResults.ReferenceSummary? referenceSummary =
+            first.GetExtraResult<Client.Models.ExtraResults.ReferenceSummary>();
+        Assert.NotNull(referenceSummary);
+        // the canonical requirement yields the canonical result type only - as in the Java driver
+        Assert.IsNotType<Client.Models.ExtraResults.FacetSummary>(referenceSummary);
+        Assert.Null(first.GetExtraResult<Client.Models.ExtraResults.FacetSummary>());
+        Assert.NotEmpty(referenceSummary.GetReferenceStatistics());
+        Assert.All(referenceSummary.GetReferenceStatistics(),
+            group => Assert.Equal(Data.ReferenceRelatedProducts, group.ReferenceName));
+        // every group is reachable through the lookup by its group key (or as the non-grouped statistics)
+        Assert.All(referenceSummary.GetReferenceStatistics(), group => Assert.Same(group,
+            group.GroupEntity is null
+                ? referenceSummary.GetReferenceGroupStatistics(Data.ReferenceRelatedProducts)
+                : referenceSummary.GetReferenceGroupStatistics(Data.ReferenceRelatedProducts,
+                    group.GroupEntity.PrimaryKey!.Value)));
+
+        // structural equality over the whole statistics tree
+        Client.Models.ExtraResults.ReferenceSummary? sameSummary =
+            second.GetExtraResult<Client.Models.ExtraResults.ReferenceSummary>();
+        Assert.Equal(referenceSummary, sameSummary);
+        Assert.Equal(referenceSummary.GetHashCode(), sameSummary!.GetHashCode());
+    }
+
+    [Fact]
+    public void ShouldReturnFacetSummaryOnlyForDeprecatedFacetSummaryRequirement()
+    {
+        EvitaResponse<ISealedEntity> response = Client!.QueryCatalog(
+            Data.TestCatalog,
+            session => session.QuerySealedEntity(
+                Query(
+                    Collection(Entities.Product),
+                    Require(
+                        FacetSummaryOfReference(Data.ReferenceRelatedProducts, FacetStatisticsDepth.Impact)
+                    )
+                )
+            )
+        );
+
+        Client.Models.ExtraResults.FacetSummary? facetSummary =
+            response.GetExtraResult<Client.Models.ExtraResults.FacetSummary>();
+        Assert.NotNull(facetSummary);
+        Assert.Null(response.GetExtraResult<Client.Models.ExtraResults.ReferenceSummary>());
+        Assert.NotEmpty(facetSummary.GetFacetGroupStatistics());
+        Assert.StartsWith("Facet summary with:", facetSummary.ToString());
+    }
+
+    [Fact]
     public void ShouldRetrieveCollectionSize()
     {
         int productCount = Client!.QueryCatalog(

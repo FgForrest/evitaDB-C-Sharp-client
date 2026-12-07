@@ -1,5 +1,7 @@
-using System;
+﻿using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
@@ -10,6 +12,8 @@ using EvitaDB.Client.Models;
 using EvitaDB.Client.DataTypes;
 using EvitaDB.Client.Models.Schemas;
 using EvitaDB.Client.Models.Data;
+using EvitaDB.Client.Models.Data.Structure;
+using EvitaDB.Client.Models.ExtraResults;
 
 using static EvitaDB.Client.Queries.IQueryConstraints;
 using static EvitaDB.Client.Queries.Filter.AttributeSpecialValue;

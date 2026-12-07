@@ -55,15 +55,22 @@ Reason strings in use:
 * `deprecated wire fields are dual-written for servers older than <version>`
 * `the deprecated scope list is dual-written for servers older than 2025.6` (reference index middle
   representation)
-* one-off documented cases: the `facetGroupStatistics` extra result (kept until the `referenceSummary`
-  requirement is ported — see below) and the associated-data `jsonValue` fallback (servers < 2025.4).
+* one-off documented cases: the `facetGroupStatistics` extra result (still produced for the deprecated
+  `facetSummary` requirement — see below) and the associated-data `jsonValue` fallback (servers < 2025.4).
 
 An unexpected CS0612/CS0618 **fails the build by design** — it means a new deprecation arrived with a
 proto update and a conscious read/write decision is needed.
 
-## Known intentional gaps
+## Reference summary vs. facet summary
 
-* `GrpcExtraResults.referenceGroupStatistics` (successor of the deprecated `facetGroupStatistics`) is
-  only produced for the `referenceSummary` requirement, which this client cannot express yet. Until the
-  `ReferenceSummary` constraint/extra-result family is ported, `ResponseConverter` reads the deprecated
-  field — the same code path Java's backward-compatibility branch uses for `facetSummary` queries.
+The server answers each requirement with its own wire field, and `ResponseConverter` mirrors Java's
+if/else-if over them:
+
+* `referenceSummary` / `referenceSummaryOfReference` → `GrpcExtraResults.referenceGroupStatistics` →
+  `ReferenceSummary` extra result (with per-group histograms);
+* deprecated `facetSummary` / `facetSummaryOfReference` → `facetGroupStatistics` → `FacetSummary`
+  (a subclass of `ReferenceSummary`, read under a narrow CS0612 pragma).
+
+`GetExtraResult<T>()` is keyed by the exact type, so a `referenceSummary` query is read with
+`GetExtraResult<ReferenceSummary>()` and `GetExtraResult<FacetSummary>()` returns null for it — exactly as
+`getExtraResult(FacetSummary.class)` does in Java.

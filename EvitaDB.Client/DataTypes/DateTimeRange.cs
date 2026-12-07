@@ -71,7 +71,8 @@ public class DateTimeRange : Range<DateTimeOffset?>, IComparable<DateTimeRange>
 
     public override string ToString()
     {
-        return OpenChar + (PreciseFrom.HasValue ? PreciseFrom.ToString() : "") +
-               IntervalJoin + (PreciseTo.HasValue ? PreciseTo.ToString() : "") + CloseChar;
+        // mirrors Java's ISO_OFFSET_DATE_TIME formatting (culture-independent, `Z` for UTC)
+        return OpenChar + (PreciseFrom.HasValue ? EvitaDataTypes.FormatValue(PreciseFrom.Value) : "") +
+               IntervalJoin + (PreciseTo.HasValue ? EvitaDataTypes.FormatValue(PreciseTo.Value) : "") + CloseChar;
     }
 }

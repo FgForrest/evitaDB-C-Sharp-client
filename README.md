@@ -80,7 +80,7 @@ Every query has three shapes: `QueryOne*` (single record), `QueryList*` (records
 
 ```csharp
 EvitaResponse<ISealedEntity> response = session.QuerySealedEntity(query);
-FacetSummary? facets = response.GetExtraResult<FacetSummary>();
+ReferenceSummary? summary = response.GetExtraResult<ReferenceSummary>(); // for a referenceSummary(...) requirement
 ```
 
 ### Write

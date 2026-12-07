@@ -304,13 +304,17 @@ public static class EvitaDataTypes
         {
             return boolValue.ToString().ToLower();
         }
-        if (value is Range range)
+        // evitaDB Range<T> (DateTimeRange, NumberRange<T>) - the generic base has no non-generic ancestor
+        // to pattern-match on (a bare `Range` resolves to System.Range), so walk the base type chain
+        if (value is not null && IsEvitaRange(value.GetType()))
         {
-            return range.ToString();
+            return value.ToString()!;
         }
         if (value is DateTimeOffset dateTimeOffsetValue)
         {
-            return dateTimeOffsetValue.ToString($"yyyy-MM-ddTHH:mm:ss{DateTimeMillisecondFormat(dateTimeOffsetValue.Millisecond)}zzz", CultureInfo.InvariantCulture);
+            // mirrors Java's DateTimeFormatter.ISO_OFFSET_DATE_TIME, which renders a zero offset as `Z`
+            string offsetFormat = dateTimeOffsetValue.Offset == TimeSpan.Zero ? "'Z'" : "zzz";
+            return dateTimeOffsetValue.ToString($"yyyy-MM-ddTHH:mm:ss{DateTimeMillisecondFormat(dateTimeOffsetValue.Millisecond)}{offsetFormat}", CultureInfo.InvariantCulture);
         }
         if (value is DateTime dateTimeValue)
         {
@@ -352,6 +356,18 @@ public static class EvitaDataTypes
         }
 
         throw new UnsupportedDataTypeException(value.GetType());
+    }
+
+    private static bool IsEvitaRange(Type type)
+    {
+        for (Type? current = type; current is not null; current = current.BaseType)
+        {
+            if (current.IsGenericType && current.GetGenericTypeDefinition() == typeof(Range<>))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static string DateTimeMillisecondFormat(int milliseconds)

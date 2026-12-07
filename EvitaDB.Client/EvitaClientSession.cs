@@ -723,6 +723,67 @@ public partial class EvitaClientSession : IDisposable
     }
 
     /// <summary>
+    /// Fetches the passed, partially loaded entity again so that it contains (at least) the content specified by
+    /// <paramref name="require"/> - e.g. a listing fetched only names and one of its entities now needs prices,
+    /// associated data or references.
+    /// </summary>
+    /// <remarks>
+    /// Mirrors the Java driver, which re-fetches the entity by its type and primary key with exactly the passed
+    /// requirements: content of the original instance that the new requirements do not ask for is not carried
+    /// over (incremental merging is evitaDB issue #13). The original instance is not modified.
+    /// </remarks>
+    /// <exception cref="EntityAlreadyRemovedException">when the entity no longer exists</exception>
+    public ISealedEntity EnrichEntity(ISealedEntity partiallyLoadedEntity, params IEntityContentRequire[] require)
+    {
+        return EnrichEntityAsync(partiallyLoadedEntity, require).GetAwaiter().GetResult();
+    }
+
+    /// <summary>
+    /// Async variant of <see cref="EnrichEntity"/>.
+    /// </summary>
+    public Task<ISealedEntity> EnrichEntityAsync(ISealedEntity partiallyLoadedEntity,
+        IEntityContentRequire[] require, CancellationToken cancellationToken = default)
+    {
+        return RefetchEntityAsync(partiallyLoadedEntity, require, cancellationToken);
+    }
+
+    /// <summary>
+    /// Fetches the passed, partially loaded entity again so that it contains exactly the content specified by
+    /// <paramref name="require"/> - richer or poorer than the passed instance.
+    /// </summary>
+    /// <remarks>
+    /// In the Java driver this is the same re-fetch as <see cref="EnrichEntity"/> (it can only differ once
+    /// incremental enrichment exists, evitaDB issue #13), and so it is here.
+    /// </remarks>
+    /// <exception cref="EntityAlreadyRemovedException">when the entity no longer exists</exception>
+    public ISealedEntity EnrichOrLimitEntity(ISealedEntity partiallyLoadedEntity,
+        params IEntityContentRequire[] require)
+    {
+        return EnrichOrLimitEntityAsync(partiallyLoadedEntity, require).GetAwaiter().GetResult();
+    }
+
+    /// <summary>
+    /// Async variant of <see cref="EnrichOrLimitEntity"/>.
+    /// </summary>
+    public Task<ISealedEntity> EnrichOrLimitEntityAsync(ISealedEntity partiallyLoadedEntity,
+        IEntityContentRequire[] require, CancellationToken cancellationToken = default)
+    {
+        return RefetchEntityAsync(partiallyLoadedEntity, require, cancellationToken);
+    }
+
+    private async Task<ISealedEntity> RefetchEntityAsync(ISealedEntity partiallyLoadedEntity,
+        IEntityContentRequire[] require, CancellationToken cancellationToken)
+    {
+        AssertActive();
+        string entityType = partiallyLoadedEntity.Type;
+        int primaryKey = partiallyLoadedEntity.PrimaryKey
+                         ?? throw new EvitaInvalidUsageException(
+                             $"Entity `{entityType}` has no primary key and therefore cannot be enriched.");
+        return await GetEntityAsync(entityType, primaryKey, require, cancellationToken).ConfigureAwait(false)
+               ?? throw new EntityAlreadyRemovedException(entityType, primaryKey);
+    }
+
+    /// <summary>
     /// Method returns count of all entities stored in the collection of passed entity type.
     /// </summary>
     public int GetEntityCollectionSize(string entityType)

@@ -46,8 +46,8 @@ public abstract class NumberRange<T> : Range<T?> where T : struct, IComparable<T
 
     public override string ToString()
     {
-        T from = PreciseFrom ?? default;
-        T to = PreciseTo ?? default;
-        return OpenChar + from + IntervalJoin + to + CloseChar;
+        // mirrors Java: a missing bound renders as an empty string (not `default`), values culture-independent
+        return OpenChar + (PreciseFrom.HasValue ? EvitaDataTypes.FormatValue(PreciseFrom.Value) : "") +
+               IntervalJoin + (PreciseTo.HasValue ? EvitaDataTypes.FormatValue(PreciseTo.Value) : "") + CloseChar;
     }
 }

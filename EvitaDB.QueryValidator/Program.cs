@@ -136,6 +136,7 @@ public static partial class Program
             MetadataReference.CreateFromFile(Path.Combine(runtimeDir, "System.Console.dll")),
             MetadataReference.CreateFromFile(Path.Combine(runtimeDir, "System.Runtime.dll")),
             MetadataReference.CreateFromFile(Path.Combine(runtimeDir, "System.Collections.dll")),
+            MetadataReference.CreateFromFile(Path.Combine(runtimeDir, "System.Linq.dll")),
             MetadataReference.CreateFromFile(Path.Combine(runtimeDir, "System.Globalization.dll")),
             MetadataReference.CreateFromFile(Path.Combine(baseDir, "Newtonsoft.Json.dll")),
             MetadataReference.CreateFromFile(Path.Combine(baseDir, "Google.Protobuf.dll")),
